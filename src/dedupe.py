@@ -43,3 +43,16 @@ def asignar_hashes(transacciones: list[dict], clave_cuenta: str) -> None:
         t["hash_dedupe"] = hash_transaccion(
             clave_cuenta, t["fecha"], t["descripcion"] + sufijo, t["monto_cargo"], t["monto_abono"], None
         )
+
+
+def asignar_hashes_anteriores(transacciones: list[dict], clave_cuenta: str) -> None:
+    """Pone en `hash_anterior` la huella que tenia cada movimiento cuando algunos se guardaban con otra glosa
+    (`_glosa_anterior`), si es distinta de la actual, para que al recargar el documento se corrijan en vez de
+    duplicarse. Tambien cambia la de un movimiento igual a uno de esos (cambia su numero de repeticion).
+    Quita la clave `_glosa_anterior`."""
+    antes = [{**t, "descripcion": t.get("_glosa_anterior") or t["descripcion"]} for t in transacciones]
+    asignar_hashes(antes, clave_cuenta)
+    for t, previo in zip(transacciones, antes):
+        t.pop("_glosa_anterior", None)
+        if previo["hash_dedupe"] != t["hash_dedupe"]:
+            t["hash_anterior"] = previo["hash_dedupe"]

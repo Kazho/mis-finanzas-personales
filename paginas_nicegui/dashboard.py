@@ -18,7 +18,6 @@ import pandas as pd
 import plotly.express as px
 from nicegui import ui
 
-from src.conciliacion import CATEGORIA_TRASPASO
 from src.cuentas import preparar_transacciones
 from src.db import get_conn, obtener_tipos_cuenta, obtener_config_tarjeta, guardar_config_tarjeta
 from src.fx_core import obtener_valor_dolar_sin_cache, obtener_valor_uf_sin_cache, obtener_inflacion_12m_sin_cache
@@ -50,6 +49,9 @@ from src.analisis_gastos import (
     es_categoria_ingreso,
     ahorro_por_mes,
     resumen_50_30_20,
+    resumen_mes,
+    hasta_el_mismo_dia,
+    ingresos_netos,
 )
 from src.categorias import obtener_categoria_buckets, BUCKETS, SIN_CLASIFICAR
 from src.metas import listar_metas, calcular_progresos, ritmo_mensual_total
@@ -136,6 +138,33 @@ def _cargar_datos():
     return df_trans, df_deuda, df_ahorros, df_saldo_snapshot, inversion_cuentas
 
 
+def _resumen_del_mes(df_trans: pd.DataFrame, colores_seccion: dict):
+    r = resumen_mes(df_trans)
+    anterior = r["anterior"]
+    campos = (
+        ("Entro", "entro", colores_seccion["proyeccion"], "\U0001F4E5", True),
+        ("Salio", "salio", colores_seccion["gastos"], "\U0001F4B8", False),
+        ("Ahorrado", "ahorrado", colores_seccion["ahorros"], "\U0001F4B0", True),
+        ("Quedo", "quedo", colores_seccion["patrimonio"], "\U0001F4BC", True),
+    )
+    with tarjeta(f"Resumen de {r['mes_actual']}"):
+        items = []
+        for titulo, clave, color, icono, subir_es_bueno in campos:
+            valor = r["actual"][clave]
+            item = (titulo, clp(valor), color, icono)
+            if anterior is not None:
+                dif = valor - anterior[clave]
+                signo = "+" if dif > 0 else ""
+                bueno = None if round(dif) == 0 else (dif > 0) == subir_es_bueno
+                item += (f"{signo}{clp(dif)} vs {r['mes_anterior']}", bueno)
+            items.append(item)
+        kpi_cards(items)
+        nota = f"Datos hasta el {r['hasta']:%d/%m/%Y}. Quedo = entro - salio - ahorrado."
+        if anterior is not None:
+            nota += " La comparacion usa el mes anterior hasta el mismo dia."
+        texto_muted(nota)
+
+
 def _tab_gastos(df_trans: pd.DataFrame, colores_seccion: dict):
     color_gastos = colores_seccion["gastos"]
     color_ahorros = colores_seccion["ahorros"]
@@ -146,25 +175,21 @@ def _tab_gastos(df_trans: pd.DataFrame, colores_seccion: dict):
         ui.label("Aun no has cargado ninguna cartola. Ve a 'Cargar Cartola' para empezar.")
         return
 
+    _resumen_del_mes(df_trans, colores_seccion)
+
     comp = comparacion_mes_actual(df_trans)
     if comp is None:
         ui.label("Necesitas transacciones de al menos 2 meses distintos para ver la comparacion mensual y las alertas.")
     else:
         with tarjeta(f"Este mes ({comp['mes_actual']}) vs el anterior ({comp['mes_anterior']})"):
-            delta_txt = f"{comp['porcentaje']:+.1f}% vs mes anterior" if comp["porcentaje"] is not None else None
-            delta_ok = (comp["porcentaje"] < 0) if comp["porcentaje"] is not None else None
-            kpi_cards(
-                [
-                    (f"Gasto en {comp['mes_anterior']}", clp(comp["gasto_anterior"]), color_gastos, "\U0001F4C5"),
-                    (f"Gasto en {comp['mes_actual']}", clp(comp["gasto_actual"]), color_gastos, "\U0001F4C5", delta_txt, delta_ok),
-                ]
-            )
-            comp_cat = comparacion_por_categoria(df_trans)
+            df_corte = hasta_el_mismo_dia(df_trans)
+            comp_cat = comparacion_por_categoria(df_corte)
             if not comp_cat.empty:
+                meses = sorted(comp_cat["mes"].unique())
                 fig = px.bar(
                     comp_cat, x="categoria", y="monto_cargo", color="mes", barmode="group",
-                    category_orders={"mes": [comp["mes_anterior"], comp["mes_actual"]]},
-                    title="Gasto por categoria: este mes vs el anterior",
+                    category_orders={"mes": meses},
+                    title="Gasto por categoria, ambos meses hasta el mismo dia",
                 )
                 plotly_chart(fig)
 
@@ -215,13 +240,13 @@ def _tab_gastos(df_trans: pd.DataFrame, colores_seccion: dict):
                     df_periodo.loc[es_gasto_mask, "monto_cargo"].sum() - df_periodo.loc[es_gasto_mask, "monto_abono"].sum()
                 )
                 total_ahorro_periodo = df_periodo.loc[es_ahorro_mask, "monto_cargo"].sum()
-                total_ingresos = df_periodo.loc[df_periodo["categoria"] != CATEGORIA_TRASPASO, "monto_abono"].sum()
+                total_ingresos = ingresos_netos(df_periodo)
 
                 kpi_cards(
                     [
                         ("Total gastos en el periodo", clp(total_gastos), color_gastos, "\U0001F4B8"),
                         ("Destinado a ahorro en el periodo", clp(total_ahorro_periodo), color_ahorros, "\U0001F4B0"),
-                        ("Total abonos (entradas) en el periodo", clp(total_ingresos), color_proyeccion, "\U0001F4E5"),
+                        ("Total ingresos en el periodo", clp(total_ingresos), color_proyeccion, "\U0001F4E5"),
                     ]
                 )
                 texto_muted(

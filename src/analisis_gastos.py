@@ -72,6 +72,54 @@ def ahorro_por_mes(df_trans: pd.DataFrame) -> pd.Series:
     return cat_mes.groupby("mes")["monto_cargo"].sum().sort_index()
 
 
+def ingresos_netos(df_trans: pd.DataFrame) -> float:
+    """Plata que "entro": abonos menos cargos de las categorias de ingreso, sin traspasos ni pagos de tarjeta.
+
+    Los demas abonos (ej. un reembolso en la categoria del gasto) no van aqui: ya se descuentan del gasto."""
+    if df_trans.empty:
+        return 0.0
+    es_ingreso = df_trans["categoria"].apply(es_categoria_ingreso) & (df_trans["categoria"] != CATEGORIA_TRASPASO)
+    return float(df_trans.loc[es_ingreso, "monto_abono"].sum() - df_trans.loc[es_ingreso, "monto_cargo"].sum())
+
+
+def hasta_el_mismo_dia(df_trans: pd.DataFrame) -> pd.DataFrame:
+    """El ultimo mes con datos y el mes calendario anterior, este cortado en el mismo dia del mes que el
+    ultimo movimiento. Sin el corte, un mes a medias siempre parece que se gasto menos. Si el ultimo
+    movimiento es el ultimo dia de su mes, el anterior se toma completo."""
+    if df_trans.empty:
+        return df_trans
+    ultima = df_trans["fecha"].max()
+    mes = df_trans["fecha"].dt.to_period("M")
+    actual = ultima.to_period("M")
+    en_corte = True if ultima.is_month_end else df_trans["fecha"].dt.day <= ultima.day
+    return df_trans[(mes == actual) | ((mes == actual - 1) & en_corte)]
+
+
+def resumen_mes(df_trans: pd.DataFrame) -> dict | None:
+    """Entro, salio, ahorrado y quedo (entro - salio - ahorrado) del ultimo mes con datos, y lo mismo del
+    mes anterior hasta el mismo dia. `anterior` es None si no hay movimientos en ese tramo."""
+    if df_trans.empty:
+        return None
+    df = _con_mes(hasta_el_mismo_dia(df_trans))
+    actual = df["mes"].max()
+
+    def _cifras(tramo: pd.DataFrame) -> dict | None:
+        if tramo.empty:
+            return None
+        entro = ingresos_netos(tramo)
+        salio = float(gasto_por_mes(tramo).sum())
+        ahorrado = float(ahorro_por_mes(tramo).sum())
+        return {"entro": entro, "salio": salio, "ahorrado": ahorrado, "quedo": entro - salio - ahorrado}
+
+    return {
+        "mes_actual": str(actual),
+        "mes_anterior": str(actual - 1),
+        "hasta": df_trans["fecha"].max().date(),
+        "actual": _cifras(df[df["mes"] == actual]),
+        "anterior": _cifras(df[df["mes"] == actual - 1]),
+    }
+
+
 def comparacion_mes_actual(df_trans: pd.DataFrame) -> dict | None:
     """Compara el gasto total del ultimo mes con datos contra el mes inmediatamente anterior.
 

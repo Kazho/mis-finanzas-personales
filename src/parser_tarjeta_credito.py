@@ -11,7 +11,9 @@ las compras del periodo facturado y el pago del periodo anterior. Hay dos tipos 
 la descripcion "PAGO TARJETA DE CREDITO" para que caiga en la categoria del mismo nombre y netee contra el
 cargo equivalente de tu cuenta corriente (ver `gasto_por_categoria_mes`).
 
-Cuadratura: la suma de compras + cuotas (sin el pago) debe calzar con "1. TOTAL OPERACIONES" de la pagina 1.
+Cualquier otro monto negativo es una devolucion: se guarda como abono con su glosa original.
+
+Cuadratura: la suma de compras + cuotas menos devoluciones (sin el pago) debe calzar con "1. TOTAL OPERACIONES" de la pagina 1.
 
 El PDF viene protegido con contraseña, por eso las funciones aceptan un `password` opcional.
 """
@@ -20,7 +22,8 @@ from datetime import date, datetime
 
 import pdfplumber
 
-from src.dedupe import asignar_hashes
+from src.dedupe import asignar_hashes, asignar_hashes_anteriores
+from src.parser_tarjeta_movimientos import _es_pago
 
 FECHA = r"\d{2}/\d{2}/\d{4}"
 
@@ -108,23 +111,29 @@ def parse_tarjeta_credito(path, password: str | None = None) -> dict:
         if not m:
             continue
         monto = _monto(m.group("monto"))
-        es_pago = monto < 0 or "MONTO CANCELADO" in m.group("desc").upper()
+        es_pago = "MONTO CANCELADO" in m.group("desc").upper() or _es_pago(m.group("desc"), monto)
+        devolucion = not es_pago and monto < 0
         transacciones.append({
             "fecha": _fecha(m.group("f")),
             "descripcion": "PAGO TARJETA DE CREDITO (MONTO CANCELADO)" if es_pago else m.group("desc"),
             "sucursal": m.group("lugar") or "",
-            "monto_cargo": 0.0 if es_pago else monto,
-            "monto_abono": abs(monto) if es_pago else 0.0,
+            "monto_cargo": 0.0 if es_pago or devolucion else monto,
+            "monto_abono": abs(monto) if es_pago or devolucion else 0.0,
             "saldo": None,
+            "_glosa_anterior": "PAGO TARJETA DE CREDITO (MONTO CANCELADO)" if devolucion else None,
         })
 
     cuadratura_ok = None
     if total_operaciones is not None:
-        cuadratura_ok = abs(sum(t["monto_cargo"] for t in transacciones) - total_operaciones) < 1
+        devoluciones = sum(t["monto_abono"] for t in transacciones
+                           if not t["descripcion"].startswith("PAGO TARJETA DE CREDITO"))
+        neto = sum(t["monto_cargo"] for t in transacciones) - devoluciones
+        cuadratura_ok = abs(neto - total_operaciones) < 1
 
     transacciones.sort(key=lambda t: t["fecha"])
 
     asignar_hashes(transacciones, numero_cuenta)
+    asignar_hashes_anteriores(transacciones, numero_cuenta)
 
     return {
         "banco": banco,

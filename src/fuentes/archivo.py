@@ -54,6 +54,7 @@ def lote_desde_resultado(resultado: dict, nombre_archivo: str, banco: str | None
             sucursal=_texto_limpio(t.get("sucursal")),
             estado=t.get("estado", estado_lote),
             hash_dedupe=t["hash_dedupe"],
+            hash_anterior=t.get("hash_anterior"),
         )
         for t in resultado["transacciones"]
     ]

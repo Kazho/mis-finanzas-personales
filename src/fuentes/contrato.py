@@ -79,6 +79,7 @@ class MovimientoFuente:
     estado: str = ESTADO_FACTURADO
     id_externo: str | None = None   # identificador del movimiento en el banco, si lo trae
     hash_dedupe: str | None = None  # huella para fuentes sin id externo (archivos)
+    hash_anterior: str | None = None  # huella con la que pudo guardarse antes (cambio de glosa en el lector)
 
 
 @dataclass(frozen=True)

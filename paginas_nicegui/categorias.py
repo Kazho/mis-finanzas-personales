@@ -195,7 +195,7 @@ def _seccion_agregar_regla():
     texto_muted(
         "Cuando una transaccion contiene la palabra clave (busqueda simple, sin distinguir mayusculas), se le "
         "asigna la categoria indicada. Por ejemplo, si tus transferencias a la Cuenta RUT familiar siempre dicen "
-        "'TRASPASO A:Marianela Poblete', puedes crear la regla 'MARIANELA POBLETE' -> 'Gastos familia' para que "
+        "'TRASPASO A:Nombre Apellido', puedes crear la regla 'NOMBRE APELLIDO' -> 'Gastos familia' para que "
         "se categoricen solas la proxima vez."
     )
     opciones_categoria = listar_categorias()[:-1] + ["+ Nueva categoria"]

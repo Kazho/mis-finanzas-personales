@@ -335,3 +335,46 @@ def optimizar_asignacion(total: float, config_por_cuenta: dict[str, dict]) -> li
     resultado = [{"cuenta": c, **v} for c, v in asignacion.items()]
     resultado.sort(key=lambda r: -r["ganancia"])
     return resultado
+
+
+def evaluar_ahorro_externo(total: float, cuentas: list[dict]) -> dict:
+    """Evalua como repartir `total` entre `cuentas` descritas a mano (por ejemplo las de otra persona).
+
+    FUNCION PURA: no lee ni escribe la base de datos ni ningun archivo; todo lo que necesita llega por
+    argumento. Cada cuenta es un dict con `cuenta`, `tasa_base` (% anual) y, opcionalmente,
+    `monto_umbral`, `tasa_premium` y `abono_mensual`. Se ignoran las cuentas sin nombre o con tasa 0.
+
+    Devuelve el reparto optimo, su ganancia anual y la comparacion contra dejar todo en una sola cuenta
+    (la mejor de ellas). No considera costos mensuales de planes ni la disponibilidad del dinero.
+    """
+    if not total or total <= 0:
+        raise ValueError("El monto a repartir debe ser mayor que 0.")
+    config = {}
+    for c in cuentas:
+        nombre = (c.get("cuenta") or "").strip()
+        tasa = c.get("tasa_base") or 0
+        if not nombre or tasa <= 0:
+            continue
+        umbral, premium = c.get("monto_umbral"), c.get("tasa_premium")
+        tiene_tramo = umbral is not None and premium is not None and umbral > 0
+        config[nombre] = {
+            "tasa_base": float(tasa),
+            "monto_umbral": float(umbral) if tiene_tramo else None,
+            "tasa_premium": float(premium) if tiene_tramo else None,
+            "costo_mensual": None,
+            "abono_mensual": bool(c.get("abono_mensual")),
+        }
+    if not config:
+        raise ValueError("Falta al menos una cuenta con nombre y tasa mayor que 0.")
+
+    reparto = optimizar_asignacion(total, config)
+    ganancia_optima = sum(r["ganancia"] for r in reparto)
+    todo_en_una = {n: calcular_ganancia_anual(total, cfg) for n, cfg in config.items()}
+    mejor_cuenta = max(todo_en_una, key=todo_en_una.get)
+    return {
+        "reparto": reparto,
+        "ganancia_optima": ganancia_optima,
+        "mejor_cuenta_unica": mejor_cuenta,
+        "ganancia_mejor_unica": todo_en_una[mejor_cuenta],
+        "diferencia": ganancia_optima - todo_en_una[mejor_cuenta],
+    }

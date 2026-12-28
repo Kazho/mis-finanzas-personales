@@ -3,12 +3,13 @@ __pycache__/
 .venv/
 venv/
 .buildvenv/
-data/finanzas.db
-# Base cifrada, su temporal de escritura, la copia sin cifrar de la migracion y los respaldos: son
-# datos personales (el repo es publico), aunque esten cifrados no se suben.
-data/finanzas.db*
-data/respaldos/
-data/ejemplos/
+# Todo data/ son datos personales (base cifrada, temporales, respaldos, cartolas de ejemplo). El repo es
+# publico: aunque esten cifrados no se suben.
+data/
+# Cartolas e informes sueltos en cualquier carpeta.
+*.[pP][dD][fF]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
 .claude/
 
 # Salida de empaquetado (PyInstaller + Inno Setup) -- se regenera con build_installer,

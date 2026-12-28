@@ -133,7 +133,7 @@ def pagina_cargar_cartola():
             elif resultado["cuadratura_ok"] is None:
                 banner("info", "Este documento no trae saldo inicial explicito, asi que no se puede verificar la cuadratura — cada fila usa el saldo que trae el propio documento.")
             elif resultado["cuadratura_ok"] and es_tarjeta:
-                banner("success", "Cuadratura correcta: la suma de compras y cuotas coincide con el total facturado del documento.")
+                banner("success", "Cuadratura correcta: las compras y cuotas, menos las devoluciones, coinciden con el total facturado del documento.")
             elif resultado["cuadratura_ok"]:
                 banner("success", "Cuadratura correcta: saldo inicial + movimientos = saldo final.")
             else:

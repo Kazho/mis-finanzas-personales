@@ -24,6 +24,7 @@ PAGINAS = [
     ("/cargar-cartola", "Cargar Cartola", "description"),
     ("/cargar-deuda-cmf", "Cargar Deuda CMF", "account_balance"),
     ("/registrar-ahorro", "Registrar Ahorro", "savings"),
+    ("/evaluar-otra-persona", "Evaluar a otra persona", "group"),
 ]
 
 

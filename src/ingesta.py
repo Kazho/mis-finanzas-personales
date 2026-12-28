@@ -92,6 +92,19 @@ def guardar_lote(
                         res.duplicadas += 1
                     continue
 
+            if m.hash_anterior:
+                # Ya cargado con la glosa antigua: se corrige la fila. La categoria elegida a mano se respeta.
+                cur = conn.execute(
+                    "UPDATE OR IGNORE transacciones SET descripcion = ?, hash_dedupe = ?, "
+                    "categoria = CASE WHEN categoria_manual = 1 THEN categoria ELSE ? END, "
+                    "categoria_manual = CASE WHEN categoria_manual = 1 THEN 1 ELSE ? END "
+                    "WHERE cuenta_id = ? AND hash_dedupe = ?",
+                    (m.descripcion, m.hash_dedupe, categoria, manual, cuenta_id, m.hash_anterior),
+                )
+                if cur.rowcount:
+                    res.actualizadas += 1
+                    continue
+
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO transacciones

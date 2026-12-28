@@ -13,6 +13,8 @@ Los documentos no dicen de que banco son, asi que `banco` queda en None y la pag
 
 Los pagos de la tarjeta ("MONTO CANCELADO", "PAGO PESOS/DOLAR TEF") se guardan como abono con la glosa
 "PAGO TARJETA DE CREDITO (...)", que es la que reconoce la conciliacion con tu cuenta corriente.
+Decide la glosa, no el signo: cualquier otro monto negativo es una DEVOLUCION, que se guarda como abono con
+su glosa original para que descuente del gasto.
 
 Las compras por facturar son PROVISIONALES: al cargar el estado de cuenta facturado siguiente se reemplazan
 (ver `db.reemplazar_provisionales`), asi que nunca se cuentan dos veces.
@@ -23,7 +25,7 @@ from datetime import date, datetime
 
 import pdfplumber
 
-from src.dedupe import asignar_hashes
+from src.dedupe import asignar_hashes, asignar_hashes_anteriores
 from src.parser_bancoestado import _agrupar_en_filas
 
 FECHA_RE = re.compile(r"^\d{2}/\d{2}/\d{4}$")
@@ -50,7 +52,10 @@ def _fecha(texto: str) -> date:
 
 
 def _es_pago(descripcion: str, monto: float) -> bool:
-    return monto < 0 or descripcion.strip().upper().startswith(GLOSAS_PAGO)
+    """Las glosas conocidas, y cualquier monto negativo cuya glosa empiece con "PAGO": tomar un pago por
+    devolucion haria parecer que se gasto menos."""
+    glosa = " ".join(descripcion.split()).upper()
+    return glosa.startswith(GLOSAS_PAGO) or (monto < 0 and glosa.startswith("PAGO"))
 
 
 def _glosa(descripcion: str, es_pago: bool, cuota: str | None) -> str:
@@ -74,6 +79,7 @@ def _resultado(*, numero, moneda, estado, periodo_hasta, saldo_final, etiqueta_s
                transacciones):
     clave = f"{numero}-{moneda}"
     asignar_hashes(transacciones, clave)
+    asignar_hashes_anteriores(transacciones, clave)
     for t in transacciones:
         t["estado"] = estado
     return {
@@ -191,19 +197,24 @@ def _parse_filas_facturado(filas: list[list]) -> dict:
         m_cuota = CUOTA_RE.match(str(cuota or ""))
         es_cuota_posterior = bool(m_cuota) and int(m_cuota.group(1)) > 1
         pais = f[cols["pais"]] if cols["pais"] is not None and cols["pais"] < len(f) else ""
+        devolucion = not pago and monto < 0
         transacciones.append({
+            # Antes una devolucion se guardaba con glosa de pago: se recuerda para corregir lo ya cargado.
+            "_glosa_anterior": _glosa(descripcion, True, None) if devolucion else None,
             # Una cuota 2/3, 3/3... se cobra en este corte, no en la fecha de la compra original.
-            "fecha": fecha_facturacion if es_cuota_posterior and not pago else _fecha(texto_fecha),
+            "fecha": fecha_facturacion if es_cuota_posterior and not pago and monto > 0 else _fecha(texto_fecha),
             "descripcion": _glosa(descripcion, pago, str(cuota) if cuota else None),
             "sucursal": str(pais).strip(),
-            "monto_cargo": 0.0 if pago else round(abs(monto), 2),
-            "monto_abono": round(abs(monto), 2) if pago else 0.0,
+            "monto_cargo": 0.0 if pago or devolucion else round(abs(monto), 2),
+            "monto_abono": round(abs(monto), 2) if pago or devolucion else 0.0,
             "saldo": None,
         })
 
     cuadratura_ok = None
     if monto_total is not None:
-        suma = round(sum(t["monto_cargo"] for t in transacciones), 2)
+        devoluciones = sum(t["monto_abono"] for t in transacciones
+                           if not t["descripcion"].startswith("PAGO TARJETA DE CREDITO"))
+        suma = round(sum(t["monto_cargo"] for t in transacciones) - devoluciones, 2)
         cuadratura_ok = abs(suma - float(monto_total)) < TOLERANCIA_CUADRATURA[moneda]
 
     transacciones.sort(key=lambda t: t["fecha"])
@@ -320,8 +331,8 @@ def parse_tarjeta_no_facturada(path, password: str | None = None) -> dict:
                 "fecha": _fecha(palabras[0]["text"]),
                 "descripcion": desc,
                 "sucursal": pais,
-                "monto_cargo": 0.0 if pago else abs(monto),
-                "monto_abono": abs(monto) if pago else 0.0,
+                "monto_cargo": 0.0 if pago or monto < 0 else abs(monto),
+                "monto_abono": abs(monto) if pago or monto < 0 else 0.0,
                 "saldo": None,
                 "_pago": pago,
                 "_cuota": cuota,

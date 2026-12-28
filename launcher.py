@@ -74,6 +74,7 @@ def main():
         cuentas,
         dashboard,
         desbloquear,
+        evaluar_otra_persona,
         inicio,
         panorama,
         registrar_ahorro,

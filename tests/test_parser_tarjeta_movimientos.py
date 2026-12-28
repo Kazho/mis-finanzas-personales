@@ -92,8 +92,9 @@ class AyudasTest(unittest.TestCase):
         self.assertTrue(_es_pago("MONTO CANCELADO", 100))
         self.assertTrue(_es_pago("PAGO PESOS TEF PAGO NORMAL", 100))
         self.assertTrue(_es_pago("Pago Dolar TEF", 1.0))
-        self.assertTrue(_es_pago("CUALQUIER COSA", -5))
+        self.assertFalse(_es_pago("DEVOLUCION COMERCIO UNO", -5))
         self.assertFalse(_es_pago("PAGO FACIL SPA", 500))
+        self.assertTrue(_es_pago("PAGO AUTOMATICO", -500))
 
     def test_glosa_de_cuota_solo_si_hay_mas_de_una(self):
         self.assertEqual(_glosa("COMERCIO", False, "01/01"), "COMERCIO")

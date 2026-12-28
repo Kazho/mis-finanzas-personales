@@ -54,7 +54,10 @@ def listar_cuentas() -> list[dict]:
                 "SELECT * FROM tc_estados WHERE cuenta_id = ? ORDER BY periodo_hasta DESC", (c["id"],)
             ).fetchall()
             provisionales = conn.execute(
-                "SELECT COUNT(*) AS n, COALESCE(SUM(monto_cargo), 0) AS compras, COALESCE(SUM(monto_abono), 0) AS pagos "
+                # Una devolucion no es un pago: descuenta de las compras, no de lo facturado pendiente.
+                "SELECT COUNT(*) AS n, "
+                "COALESCE(SUM(monto_cargo - CASE WHEN descripcion LIKE 'PAGO TARJETA DE CREDITO%' THEN 0 ELSE monto_abono END), 0) AS compras, "
+                "COALESCE(SUM(CASE WHEN descripcion LIKE 'PAGO TARJETA DE CREDITO%' THEN monto_abono ELSE 0 END), 0) AS pagos "
                 "FROM transacciones WHERE cuenta_id = ? AND estado = 'por_facturar'",
                 (c["id"],),
             ).fetchone()
